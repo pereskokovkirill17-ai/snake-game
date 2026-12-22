@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#a9ef63">
+  <title>Змейка — Telegram</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root { color-scheme: light; --bg:#d8ff9b; --panel:#efffd4; --ink:#173b18; --accent:#4b9b35; }
+    * { box-sizing:border-box; }
+    body {
+      margin:0; min-height:100vh; padding:18px 14px 26px;
+      display:flex; justify-content:center; align-items:center;
+      background:linear-gradient(145deg,#b8f078,#e7ffb8);
+      color:var(--ink); font-family:system-ui,-apple-system,Segoe UI,sans-serif;
+      touch-action:manipulation;
+    }
+    main { width:min(100%,440px); text-align:center; }
+    h1 { margin:0 0 5px; font-size:clamp(28px,8vw,38px); letter-spacing:1px; }
+    .subtitle { margin:0 0 16px; opacity:.72; font-size:14px; }
+    .scorebar { display:flex; justify-content:space-between; gap:10px; margin-bottom:9px; }
+    .score { flex:1; padding:10px 12px; border:2px solid var(--ink); border-radius:12px; background:var(--panel); font-weight:800; }
+    .game-wrap { padding:8px; border:3px solid var(--ink); border-radius:16px; background:#b9f46b; box-shadow:0 7px 0 #518b37; }
+    canvas { display:block; width:100%; aspect-ratio:1/1; background:#caff86; border-radius:7px; }
+    .message { min-height:24px; margin:15px 0 10px; font-weight:700; }
+    .actions { display:flex; gap:10px; }
+    button {
+      border:2px solid var(--ink); border-radius:12px; padding:12px 16px;
+      background:var(--panel); color:var(--ink); font:700 15px system-ui; cursor:pointer;
+      box-shadow:0 3px 0 #518b37; flex:1;
+    }
+    button:active { transform:translateY(2px); box-shadow:0 1px 0 #518b37; }
+    .controls { width:190px; margin:19px auto 0; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+    .controls button { min-height:52px; padding:8px; font-size:23px; }
+    .up { grid-column:2; } .left { grid-column:1; grid-row:2; }
+    .down { grid-column:2; grid-row:2; } .right { grid-column:3; grid-row:2; }
+    .hint { margin:14px 0 0; font-size:12px; opacity:.7; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>🐍 Змейка</h1>
+  <p class="subtitle">Собирай яблоки и побей свой рекорд!</p>
+  <div class="scorebar">
+    <div class="score">СЧЁТ: <span id="score">0</span></div>
+    <div class="score">РЕКОРД: <span id="best">0</span></div>
+  </div>
+  <div class="game-wrap"><canvas id="game" width="360" height="360" aria-label="Игровое поле"></canvas></div>
+  <div class="message" id="message">Нажми «Старт», чтобы начать</div>
+  <div class="actions">
+    <button id="start">▶ Старт</button>
+    <button id="pause">Ⅱ Пауза</button>
+    <button id="restart">↻ Заново</button>
+  </div>
+  <div class="controls" aria-label="Управление">
+    <button class="up" data-dir="up" aria-label="Вверх">↑</button>
+    <button class="left" data-dir="left" aria-label="Влево">←</button>
+    <button class="down" data-dir="down" aria-label="Вниз">↓</button>
+    <button class="right" data-dir="right" aria-label="Вправо">→</button>
+  </div>
+  <p class="hint">Управление: стрелки на клавиатуре или кнопки на экране.</p>
+</main>
+<script>
+(() => {
+  const tg = window.Telegram?.WebApp;
+  if (tg) { tg.ready(); tg.expand(); }
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const message = document.getElementById('message');
+  const size = 18, cells = 20;
+  let snake, food, direction, nextDirection, score, timer, running = false, over = false;
+  let best = Number(localStorage.getItem('snakeBest') || 0);
+  bestEl.textContent = best;
+
+  function reset() {
+    clearInterval(timer);
+    snake = [{x:9,y:10},{x:8,y:10},{x:7,y:10}];
+    direction = {x:1,y:0}; nextDirection = direction;
+    score = 0; scoreEl.textContent = score;
+    running = false; over = false;
+    placeFood(); draw();
+    message.textContent = 'Нажми «Старт», чтобы начать';
+    document.getElementById('start').textContent = '▶ Старт';
+  }
+  function placeFood() {
+    do { food = {x:Math.floor(Math.random()*cells),y:Math.floor(Math.random()*cells)}; }
+    while (snake.some(p => p.x===food.x && p.y===food.y));
+  }
+  function draw() {
+    ctx.fillStyle = '#caff86'; ctx.fillRect(0,0,360,360);
+    ctx.strokeStyle = 'rgba(23,59,24,.07)'; ctx.lineWidth=1;
+    for(let i=0;i<=cells;i++){ctx.beginPath();ctx.moveTo(i*size,0);ctx.lineTo(i*size,360);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i*size);ctx.lineTo(360,i*size);ctx.stroke();}
+    ctx.fillStyle = '#183f19';
+    ctx.beginPath(); ctx.arc(food.x*size+9,food.y*size+9,7,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#183f19';
+    snake.forEach((p,i) => {
+      ctx.fillRect(p.x*size+1,p.y*size+1,size-2,size-2);
+      if(i===0) {
+        ctx.fillStyle='#caff86';
+        const ex=p.x*size+(direction.x===1?13:direction.x===-1?5:6);
+        const ey=p.y*size+(direction.y===1?13:direction.y===-1?5:6);
+        ctx.fillRect(ex,ey,3,3); ctx.fillStyle='#183f19';
+      }
+    });
+  }
+  function endGame() {
+    running=false; over=true; clearInterval(timer);
+    message.textContent='Игра окончена! Нажми «Заново», чтобы сыграть ещё.';
+    document.getElementById('start').textContent='▶ Старт';
+    if(score>best){best=score;localStorage.setItem('snakeBest',best);bestEl.textContent=best;}
+    if(tg?.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+  }
+  function tick() {
+    direction=nextDirection;
+    const head={x:snake[0].x+direction.x,y:snake[0].y+direction.y};
+    const eating=head.x===food.x && head.y===food.y;
+    if(head.x<0||head.y<0||head.x>=cells||head.y>=cells||snake.slice(0,eating?snake.length:snake.length-1).some(p=>p.x===head.x&&p.y===head.y)){endGame();return;}
+    snake.unshift(head);
+    if(eating){score+=10;scoreEl.textContent=score;placeFood();if(tg?.HapticFeedback)tg.HapticFeedback.impactOccurred('light');}
+    else snake.pop();
+    draw();
+  }
+  function setDirection(d) {
+    const dirs={up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
+    const v=dirs[d]; if(!v)return;
+    if(v.x===-direction.x&&v.y===-direction.y)return;
+    nextDirection=v;
+  }
+  function start() {
+    if(running)return;
+    if(over)reset();
+    running=true; message.textContent='Удачи!';
+    document.getElementById('start').textContent='▶ Игра идёт';
+    clearInterval(timer);timer=setInterval(tick,150);
+  }
+  document.getElementById('start').addEventListener('click',start);
+  document.getElementById('restart').addEventListener('click',reset);
+  document.getElementById('pause').addEventListener('click',()=>{
+    if(running){running=false;clearInterval(timer);message.textContent='Пауза';document.getElementById('start').textContent='▶ Продолжить';}
+    else if(!over)start();
+  });
+  document.querySelectorAll('[data-dir]').forEach(b=>b.addEventListener('click',()=>setDirection(b.dataset.dir)));
+  document.addEventListener('keydown',e=>{
+    const map={ArrowUp:'up',w:'up',ArrowDown:'down',s:'down',ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right'};
+    if(map[e.key]){e.preventDefault();setDirection(map[e.key]);}
+    if(e.key===' '){e.preventDefault();running?document.getElementById('pause').click():start();}
+  });
+  let touchStart=null;
+  canvas.addEventListener('touchstart',e=>{const t=e.changedTouches[0];touchStart={x:t.clientX,y:t.clientY};},{passive:true});
+  canvas.addEventListener('touchend',e=>{
+    if(!touchStart)return;const t=e.changedTouches[0],dx=t.clientX-touchStart.x,dy=t.clientY-touchStart.y;
+    if(Math.max(Math.abs(dx),Math.abs(dy))>20)setDirection(Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up'));
+    touchStart=null;
+  },{passive:true});
+  reset();
+})();
+</script>
+</body>
+</html>
